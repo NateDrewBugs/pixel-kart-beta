@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<title>Pixel Kart GP BETA v485</title>
+<title>Pixel Kart GP BETA v486</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
   touch-action: none; -webkit-user-select: none; user-select: none;
@@ -180,12 +180,11 @@ body.editing #sys { display: none; }
     <button data-k="gas" class="gas">GAS</button>
   </div>
 </div>
-<script src="sfx.js?v=485"></script>
-<script>
+<script id="kartCore">
 var ORBIT_R = 6.5;                                      // how far the triple orbs circle out from their kart
 var GHOST_SNATCH = 1.6, GHOST_CARRY = 1.1;   // ghost item: the snatch (victim) and carrying it home (thief)
 var INK_WARN = 0.9, INK_T = 8, INK_SLIDE = 1.2;       // squid ink: the warning swoop, then how long it covers
-var BUILD = 485;                                       // version number: online players must match
+var BUILD = 486;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -2758,6 +2757,118 @@ function vflipSprite(spr) {
   VFLIP_CACHE.set(spr, f);
   return f;
 }
+</script>
+<script src="sfx.js?v=486"></script>
+<script>
+// =============================================================== kart loading
+// The HD kart pictures (192 per racer) take about a second each to draw. KartLoad:
+//  - keeps finished ones in the browser (IndexedDB), keyed to the drawing code itself (a hash of the
+//    kartCore script), so later visits skip drawing until that code changes;
+//  - draws the rest on background threads (Web Workers running the same kartCore code), several at once.
+// Anything it can't do (no workers / no storage) falls back to drawing on the main thread (state "main").
+var KartLoad = (function () {
+  var coreEl = document.getElementById("kartCore"), SRC = coreEl ? coreEl.textContent : "";
+  function hashStr(s) { var h = 2166136261 >>> 0; for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); }
+  var VER = hashStr(SRC) + "-" + KART_FRAMES + "-" + KART_LEANS.length;
+  var jobs = {}, pool = [], queue = [], workerOK = !!(SRC && typeof Worker !== "undefined" && typeof Blob !== "undefined");
+  // ---- storage (one database per folder, so the beta and the live game don't clear each other's)
+  var db = null, dbWait = [], dbState = 0;                      // 0 not opened, 1 opening, 2 ready, 3 unavailable
+  function withDB(fn) {
+    if (dbState === 2 || dbState === 3) { fn(db); return; }
+    dbWait.push(fn);
+    if (dbState === 1) { return; }
+    dbState = 1;
+    var done = function (d) { db = d; dbState = d ? 2 : 3; var w = dbWait; dbWait = []; w.forEach(function (f) { f(db); }); };
+    try {
+      var rq = indexedDB.open("pkgp_karts:" + location.pathname.replace(/[^\/]*$/, ""), 1);
+      rq.onupgradeneeded = function () { rq.result.createObjectStore("frames"); };
+      rq.onsuccess = function () {
+        var d = rq.result;
+        try {                                                  // a new drawing code version: clear out the old pictures
+          var tx = d.transaction("frames", "readwrite"), st = tx.objectStore("frames"), g = st.get("@ver");
+          g.onsuccess = function () { if (g.result !== VER) { st.clear(); st.put(VER, "@ver"); } };
+          tx.oncomplete = function () { done(d); }; tx.onerror = function () { done(null); };
+        } catch (e) { done(null); }
+      };
+      rq.onerror = function () { done(null); };
+      setTimeout(function () { if (dbState === 1) { done(null); } }, 4000);   // (private mode etc.: don't wait forever)
+    } catch (e) { done(null); }
+  }
+  function dbGet(key, cb) {
+    withDB(function (d) {
+      if (!d) { cb(null); return; }
+      try { var g = d.transaction("frames").objectStore("frames").get(key); g.onsuccess = function () { cb(g.result || null); }; g.onerror = function () { cb(null); }; }
+      catch (e) { cb(null); }
+    });
+  }
+  function dbPut(key, rec) {
+    withDB(function (d) { if (!d) { return; } try { d.transaction("frames", "readwrite").objectStore("frames").put(rec, key); } catch (e) { } });
+  }
+  // ---- background threads
+  var WSTUB = "var window=self,localStorage={getItem:function(){return null},setItem:function(){}};" +
+    "var __el=function(){return{getContext:function(){return{createImageData:function(w,h){return{data:new Uint8ClampedArray(w*h*4),width:w,height:h}},putImageData:function(){},drawImage:function(){},fillRect:function(){}}},style:{},width:0,height:0,addEventListener:function(){},appendChild:function(){},classList:{add:function(){},remove:function(){},toggle:function(){}}}};" +
+    "var document={getElementById:__el,createElement:__el,querySelector:__el,querySelectorAll:function(){return[]},addEventListener:function(){},body:__el(),documentElement:__el()};\n";
+  var WMAIN = "\nonmessage=function(e){var d=e.data;try{kartFramesStep(d.color,1e9,d.model);var fr=kartCache[kartKey(d.color,d.model)],out=[],tr=[];" +
+    "for(var i=0;i<fr.length;i++){var f=fr[i];out.push({w:f.w,h:f.h,s:f.s,px:f.px,a:f.a});tr.push(f.px.buffer,f.a.buffer);}" +
+    "delete kartCache[kartKey(d.color,d.model)];postMessage({key:d.key,n:fr.n,frames:out},tr);}catch(err){postMessage({key:d.key,err:String(err)});}};";
+  function startPool() {
+    if (pool.length || !workerOK) { return; }
+    try {
+      var url = URL.createObjectURL(new Blob([WSTUB + SRC + WMAIN], { type: "text/javascript" }));
+      var n = Math.max(1, Math.min(4, navigator.hardwareConcurrency || 2));   // (the main thread only shows the loading bar meanwhile)
+      for (var i = 0; i < n; i++) {
+        var w = new Worker(url);
+        w.onmessage = onDone; w.onerror = function () { workerOK = false; failAll(); };
+        pool.push({ w: w, job: null });
+      }
+    } catch (e) { workerOK = false; }
+  }
+  function failAll() {                                          // threads broke: everything left goes to the main thread
+    for (var k in jobs) { if (jobs[k].state === "worker" || jobs[k].state === "queued") { jobs[k].state = "main"; } }
+    queue = []; pool.forEach(function (p) { try { p.w.terminate(); } catch (e) { } }); pool = [];
+  }
+  function pump() {
+    for (var i = 0; i < pool.length && queue.length; i++) {
+      if (pool[i].job) { continue; }
+      var j = queue.shift(); pool[i].job = j.key; jobs[j.key].state = "worker";
+      pool[i].w.postMessage({ key: j.key, color: j.color, model: j.model });
+    }
+  }
+  function onDone(e) {
+    var d = e.data;
+    for (var i = 0; i < pool.length; i++) { if (pool[i].job === d.key) { pool[i].job = null; } }
+    var J = jobs[d.key];
+    if (d.err || !J) { if (J) { J.state = "main"; } pump(); return; }
+    var rec = { n: d.n, frames: d.frames.map(function (f) { return { w: f.w, h: f.h, s: f.s, px: new Uint32Array(f.px), a: new Uint8Array(f.a) }; }) };
+    install(J, rec); dbPut(d.key, rec); pump();
+  }
+  function install(J, rec) {
+    if (kartCache[J.key]) { J.state = "done"; return; }
+    var pal = kartPalette(J.color), hd = HD_KARTS[J.color.join(",")];
+    if (hd) { pal.HD = hd; }
+    var arr = rec.frames.map(function (f) { return { w: f.w, h: f.h, px: f.px, a: f.a, s: f.s, tread: null, pal: pal }; });
+    arr.n = rec.n; kartCache[J.key] = arr; delete kartBuild[J.key]; J.state = "done";
+  }
+  // want(color, model): "done", "main" (draw it on the main thread), or still waiting
+  function want(color, model) {
+    var key = kartKey(color, model);
+    if (kartCache[key]) { return "done"; }
+    var J = jobs[key];
+    if (J) { return J.state; }
+    var hd = !model && HD_KARTS[color.join(",")];               // only the HD karts are worth a thread (the rest take ~40 ms)
+    J = jobs[key] = { key: key, color: color, model: model, state: hd ? "stored?" : "main" };
+    if (!hd) { return "main"; }
+    dbGet(key, function (rec) {
+      if (rec && rec.frames && rec.frames.length === rec.n * KART_LEANS.length) { install(J, rec); return; }
+      if (kartCache[key]) { J.state = "done"; return; }
+      startPool();
+      if (!workerOK || !pool.length) { J.state = "main"; return; }
+      J.state = "queued"; queue.push(J); pump();
+    });
+    return J.state;
+  }
+  return { want: want, ver: VER, threads: function () { return pool.length; } };
+})();
 
 // ---- clipping: world drawing stays inside its split-screen view
 var CLIP = { x0: 0, y0: 0, x1: FBW, y1: H };
@@ -12942,9 +13053,14 @@ Game.prototype.update = function (dt, inp) {
       }
       // by time, not a fixed count (the HD drivers made 8 frames cost up to 125 ms): small slices while the
       // boot card animates, bigger ones on the loading screen
+      // HD karts come from storage or background threads (KartLoad); anything else is drawn here, in time slices
       var kBudget = this.boot && this.boot.askT >= 0 ? 11 : 45, kT0 = performance.now();
-      for (i = 0; i < cols.length && all; i++) {
-        while (!kartFramesStep(cols[i][0], 1, cols[i][1])) { if (performance.now() - kT0 > kBudget) { all = false; break; } }
+      for (i = 0; i < cols.length; i++) {
+        var kst = KartLoad.want(cols[i][0], cols[i][1]);
+        if (kst === "done") { continue; }
+        all = false;
+        if (kst !== "main" || performance.now() - kT0 > kBudget) { continue; }
+        while (!kartFramesStep(cols[i][0], 1, cols[i][1])) { if (performance.now() - kT0 > kBudget) { break; } }
       }
       for (i = 0; i < cols.length; i++) { made += kartFramesDone(cols[i][0], cols[i][1]); }
       this.loadPct = 0.35 + 0.65 * made / (cols.length * KART_FRAMES);
