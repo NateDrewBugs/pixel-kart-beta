@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<title>Pixel Kart GP BETA v484 (unlocked)</title>
+<title>Pixel Kart GP BETA v485 (unlocked)</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
   touch-action: none; -webkit-user-select: none; user-select: none;
@@ -185,7 +185,7 @@ body.editing #sys { display: none; }
 var ORBIT_R = 6.5;                                      // how far the triple orbs circle out from their kart
 var GHOST_SNATCH = 1.6, GHOST_CARRY = 1.1;   // ghost item: the snatch (victim) and carrying it home (thief)
 var INK_WARN = 0.9, INK_T = 8, INK_SLIDE = 1.2;       // squid ink: the warning swoop, then how long it covers
-var BUILD = 484;                                       // version number: online players must match
+var BUILD = 485;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -12214,6 +12214,7 @@ var FLY_PEAK = 1.6;                                  // seconds into the fly-by 
 Game.prototype.bootStep = function (dt, inp) {
   var b = this.boot, m = inp.menu;
   b.t += dt;
+  if (this.state === "loading" && b.askT < 0) { this.tapped = false; return; }   // preload first: no "press to start" until it's all loaded
   if (m.confirm || m.back || m.pause || m.left || m.right || m.up || m.down || this.tapped) {
     this.tapped = false;                    // (the tap / key itself switches the sound on)
     if (b.askT < 0) { b.askT = b.t; }
@@ -12226,6 +12227,14 @@ Game.prototype.bootStep = function (dt, inp) {
 Game.prototype.drawBoot = function () {
   var b = this.boot, self = this, ox = OX;
   OX = 0; fillRect(0, 0, FBW, H, pk([0, 0, 0])); OX = ox;      // the whole screen, any shape
+  if (b.fly < 0 && this.state === "loading" && b.askT < 0) {   // preloading: a bar, then PRESS TO START
+    var lp = Math.max(0, Math.min(1, this.loadPct || 0)), bw0 = 120, bx0 = W / 2 - bw0 / 2;
+    drawText("LOADING", W / 2, 66, [150, 150, 175], 1, "c");
+    fillRect(bx0 - 1, 77, bw0 + 2, 6, pk([70, 70, 90]));
+    fillRect(bx0, 78, bw0, 4, pk([16, 16, 24]));
+    fillRect(bx0, 78, Math.round(bw0 * lp), 4, pk([226, 40, 44]));
+    return;
+  }
   if (b.fly < 0) {
     if (Math.floor(b.t * 2) % 2 === 0 || b.askT >= 0) {
       drawText(IS_TOUCH ? "TAP TO START" : "PRESS ANY BUTTON TO START", W / 2, 76, [220, 220, 240], 1, "c");
@@ -12918,10 +12927,10 @@ Game.prototype.update = function (dt, inp) {
   }
   if (st === "loading") {
     if (!this.track.ready) {
-      this.loadPct = this.track.build();
+      this.loadPct = 0.35 * this.track.build();       // (the kart pictures are the slow part: they get most of the bar)
     } else {                       // kart sprites: 4 frames per step
       var all = true, made = 0, cols = RACERS.map(function (r) { return [r[1]]; })
-        .concat(SURGE_COLS.map(function (c) { return [c]; })).concat([[PIP_GUM_COL]]);
+        .concat(SURGE_COLS.map(function (c) { return [c]; })).concat([[PIP_GUM_COL], [BOOT_KART_COL]]);   // (the boot fly-by kart too: it used to build all its frames on the spot)
       for (i = 0; i < this.players; i++) {              // players on a different model (bike)
         var pcl = CLASSES[this.kartSel[i]] || {}, pm = pcl.model;
         if (pcl.lightsModel) { cols.push([RACERS[this.sel[i]][1], pcl.lightsModel]); }
@@ -12933,12 +12942,12 @@ Game.prototype.update = function (dt, inp) {
       }
       // by time, not a fixed count (the HD drivers made 8 frames cost up to 125 ms): small slices while the
       // boot card animates, bigger ones on the loading screen
-      var kBudget = this.boot ? 11 : 45, kT0 = performance.now();
+      var kBudget = this.boot && this.boot.askT >= 0 ? 11 : 45, kT0 = performance.now();
       for (i = 0; i < cols.length && all; i++) {
         while (!kartFramesStep(cols[i][0], 1, cols[i][1])) { if (performance.now() - kT0 > kBudget) { all = false; break; } }
       }
       for (i = 0; i < cols.length; i++) { made += kartFramesDone(cols[i][0], cols[i][1]); }
-      this.loadPct = 0.9 + 0.1 * made / (cols.length * KART_FRAMES);
+      this.loadPct = 0.35 + 0.65 * made / (cols.length * KART_FRAMES);
       if (all) { this.afterLoad(this.next); }
     }
   } else if (st === "racers") {
