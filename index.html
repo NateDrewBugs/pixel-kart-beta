@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<title>Pixel Kart GP BETA v481</title>
+<title>Pixel Kart GP BETA v482</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
   touch-action: none; -webkit-user-select: none; user-select: none;
@@ -185,7 +185,7 @@ body.editing #sys { display: none; }
 var ORBIT_R = 6.5;                                      // how far the triple orbs circle out from their kart
 var GHOST_SNATCH = 1.6, GHOST_CARRY = 1.1;   // ghost item: the snatch (victim) and carrying it home (thief)
 var INK_WARN = 0.9, INK_T = 8, INK_SLIDE = 1.2;       // squid ink: the warning swoop, then how long it covers
-var BUILD = 481;                                       // version number: online players must match
+var BUILD = 482;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -8481,7 +8481,7 @@ Race.prototype.update = function (dt, inputs) {
                           : Math.min(1.05, 1 - gapR * 0.35);
       c = aiControls(k, this, dt);
     }
-    var asOn = c && !k.ai && !k.remote && this.mode !== "battle" && Settings.get("assist", false) && !missionBack(this.mission);   // (reverse gear: no "wrong way" fixing)
+    var asOn = c && !k.ai && !k.remote && this.mode !== "battle" && Settings.get(assistKey(k.player > 0 ? k.player : 0), false) && !missionBack(this.mission);   // (reverse gear: no "wrong way" fixing)
     if (this.track.theme.arena && this.track.theme.arena.warps) { this.warpCheck(k, dt); }
     if (asOn && k.wrong > 1.5 && k.fall <= 0 && k.z <= 0 && !k.finished) {
       k.respawn(this.track); k.wrong = 0;   // assist: facing the wrong way? put back on the road, pointed the right way
@@ -12896,6 +12896,10 @@ Game.prototype.update = function (dt, inp) {
   var list = { title: MAIN_MENU.length, single: MODES.length, multi: MULTI_MENU.length, players: 4, cc: CCS.length, cups: CUPS.length,
                tracks: 4, arenas: ARENAS.length }[st];
   if (list) {                             // simple up/down lists
+    if (st === "cups" && (m.lb || m.rb)) {   // LB / RB (Q / E): flip the page of cups
+      var pgsN = Math.ceil(list / CUP_PAGE), pgA = Math.floor(this.cursor / CUP_PAGE), pgB = (pgA + (m.rb ? 1 : pgsN - 1)) % pgsN;
+      if (pgB !== pgA) { this.cursor = Math.min(list - 1, pgB * CUP_PAGE + this.cursor % CUP_PAGE); Sfx.play("select"); }
+    }
     if (st === "cups") {                  // a 4-wide grid of little square cups
       if (m.left) { this.cursor = (this.cursor + list - 1) % list; }
       if (m.right) { this.cursor = (this.cursor + 1) % list; }
@@ -13000,7 +13004,7 @@ Game.prototype.update = function (dt, inp) {
     this.tapped = false;
     this.race.karts.forEach(function (ek) { if (ek.emoteT > 0) { ek.emoteT -= dt; } });
     this.emoteIn(inp); this.sprayIn(inp, dt);
-    if (m.back || m.pause) { this.setPause(true); return; }      // open the pause menu
+    if (m.back || m.pause) { this.pausePl = this.race.humans.length > 1 ? m.pauseBy || 0 : 0; this.setPause(true); return; }      // open the pause menu (split screen: whoever paused gets their own settings)
     if (m.mapView) { this.toggleLiveMap(); }
     this.raceStep(dt, inp.p);
     if (this.race.done) { this.raceOver(); }
@@ -14542,7 +14546,12 @@ Game.prototype.drawResults = function (rc) {
 
 // ---------------------------------------------------------------- settings
 // one list, used on its own page (from the title) and inside the pause menu
+function assistKey(pl) { return pl ? "assist_p" + (pl + 1) : "assist"; }   // steer assist: one switch per player
 Game.prototype.setItems = function (inPause) {
+  var pp = inPause ? this.pausePl || 0 : 0;
+  if (pp) {                                     // P2-P4 paused: their own settings (volume and the screen stay P1's)
+    return [{ n: "STEER ASSIST", tog: assistKey(pp) }, { n: "CONTROLS", act: "binds" }, { n: "BACK", act: "back" }];
+  }
   var a = [{ n: "MUSIC", vol: "music" }, { n: "EFFECTS", vol: "sfx" },
            { n: "DRAW DIST", rng: "draw", lo: 0.3, hi: 1.6, step: 0.1, def: 1 }];
   if (TILT_OK) { a.push({ n: "TILT STEERING", tog: "tilt" }); }
@@ -14554,6 +14563,7 @@ Game.prototype.setItems = function (inPause) {
     a.push({ n: "CONTROLS", act: "binds" }); a.push({ n: "HUD LAYOUT", act: "hud" });
     a.push({ n: "SAVE CODE", pair: [["COPY", "savecode"], ["LOAD", "loadcode"]] });
   }
+  if (inPause) { a.push({ n: "CONTROLS", act: "binds" }); }
   if (inPause && IS_TOUCH) { a.push({ n: "MOVE BUTTONS", act: "layout" }); }
   a.push({ n: "BACK", act: "back" });
   return a;
@@ -14584,7 +14594,12 @@ Game.prototype.setDo = function (it) {
   if (it.tog) { this.setToggle(it.tog); }
   else if (it.act === "layout") { openLayoutEditor(); }
   else if (it.act === "hud") { if (IS_TOUCH) { openLayoutEditor(); } else { this.hudEditOpen("settings"); } }
-  else if (it.act === "binds") { this.go("binds"); this.bindRow = 0; this.bindCol = 0; this.bindWait = null; }
+  else if (it.act === "binds") {                // (from the pause menu: that player's controls, then back to the pause menu)
+    var fromRace = this.state === "race";
+    this.bindPlayer = fromRace ? this.pausePl || 0 : 0; this.bindFrom = fromRace ? "race" : null;
+    if (fromRace) { this.state = "binds"; } else { this.go("binds"); }
+    this.bindRow = 0; this.bindCol = this.bindPlayer ? 1 : 0; this.bindWait = null;
+  }
   else if (it.act === "savecode") { saveCodeCopy(this); }
   else if (it.act === "loadcode") { saveCodeLoad(this); }
   else if (it.act === "back") { return "back"; }
@@ -14730,7 +14745,8 @@ Game.prototype.drawPause = function () {
     var nSet = this.setItems(true).length, gS = Math.min(13, Math.floor(118 / nSet));
     fillRect(x0 - 2, 3, 144, 154, pk([255, 255, 255]));
     fillRect(x0, 5, 140, 150, pk([26, 22, 60]));
-    drawText("SETTINGS", cx, 9, [170, 200, 255], 2, "c");
+    var ppl = this.race && this.race.humans.length > 1 ? this.pausePl || 0 : -1;
+    drawText(ppl >= 0 ? "P" + (ppl + 1) + " SETTINGS" : "SETTINGS", cx, 9, ppl >= 0 ? PLAYER_COLS[ppl] : [170, 200, 255], 2, "c");
     this.drawSettingsList(true, x0, 28, 140, gS, function () { pm.page = null; });
     return;
   }
@@ -17712,7 +17728,8 @@ function padBtnItem(pad, list) {
   }
   return false;
 }
-function padState(pad, i) {
+function padState(pad, i, PAD_MAP) {
+  PAD_MAP = PAD_MAP || PAD_MAPS[0];               // (this controller's player's buttons)
   var b = function (n) { return !!(pad.buttons[n] && pad.buttons[n].pressed); };
   var prev = padPrev[i] || {};
   var ax = pad.axes[0] || 0, ay = pad.axes[1] || 0;
@@ -17722,7 +17739,8 @@ function padState(pad, i) {
   if (Math.abs(ay) < 0.35) { ay = 0; }
   var now = { left: b(14) || ax < -0.5, right: b(15) || ax > 0.5,
               up: b(12) || ay < -0.5, down: b(13) || ay > 0.5,
-              a: b(0), back: b(8), start: b(9), b: b(1), ls: padAny(pad, PAD_MAP.emote), rs: padAny(pad, PAD_MAP.spray) };
+              a: b(0), back: b(8), start: b(9), b: b(1), ls: padAny(pad, PAD_MAP.emote), rs: padAny(pad, PAD_MAP.spray),
+              lb: b(4), rb: b(5), map: padAny(pad, PAD_MAP.map) };
   var s = {
     steer: ax !== 0 ? Math.max(-1, Math.min(1, ax)) :
            (b(14) ? -1 : 0) + (b(15) ? 1 : 0),
@@ -17733,6 +17751,8 @@ function padState(pad, i) {
     confirm: (now.a && !prev.a) || (now.start && !prev.start),
     start: now.start && !prev.start, back: (now.back && !prev.back),
     bBtn: now.b && !prev.b,
+    lb: now.lb && !prev.lb, rb: now.rb && !prev.rb,   // shoulder buttons (menus: flip pages)
+    map: now.map && !prev.map,                 // swap the map / live view
     emote: now.ls && !prev.ls,                 // left stick click: shout an emote
     spray: now.rs && !prev.rs,                 // right stick click: spray your tag
     // d-pad, or the stick pushed firmly straight down / up (not while steering)
@@ -18150,10 +18170,12 @@ document.addEventListener("contextmenu", function (e) { e.preventDefault(); });
 var MAX_PLAYERS = 4;
 function touchIsP1(nPads, players) { return IS_TOUCH && players > 1 && nPads < players; }
 function readInputs(state, players) {
-  var pads = getPads().map(padState), inRace = state === "race";
+  var raw = getPads(), inRace = state === "race";
   players = players || 1;
-  syncTouchUI(pads.length);
-  var tP1 = touchIsP1(pads.length, players);
+  syncTouchUI(raw.length);
+  var tP1 = touchIsP1(raw.length, players);
+  var padPlayer = function (ix) { return players <= 1 ? 0 : tP1 ? ix + 1 : ix; };   // which player this controller is
+  var pads = raw.map(function (pd, ix) { return padState(pd, ix, PAD_MAPS[padPlayer(ix)] || PAD_MAPS[0]); });
   var padsFor = function (pl) {
     if (players <= 1) { return pl === 0 ? pads : []; }
     var ix = tP1 ? pl - 1 : pl;
@@ -18164,7 +18186,9 @@ function readInputs(state, players) {
     (!inRace && (pressed.Space || pressed.T_start || pressed.T_gas)));
   menu.back = !!(pressed.Escape || pressed.T_back);
   menu.pause = !!(pressed.KeyP || (inRace && pressed.T_start));
-  menu.mapView = !!(inRace && pressed.KeyN);              // N: swap the map / live top-down view
+  menu.mapView = !!(inRace && anyPressed(KEYS_ALL.map || ["KeyN"]));   // N (or the bound key): swap the map / live top-down view
+  menu.pauseBy = 0;                                        // who opened the pause menu (keys / touch: P1)
+  menu.lb = !!pressed.KeyQ; menu.rb = !!pressed.KeyE;      // flip pages (cups): LB / RB, or Q / E
   menu.left = anyPressed(["ArrowLeft", "KeyA", "T_left"]);
   menu.right = anyPressed(["ArrowRight", "KeyD", "T_right"]);
   menu.up = anyPressed(["ArrowUp", "KeyW", "T_up"]);
@@ -18172,7 +18196,12 @@ function readInputs(state, players) {
   for (i = 0; i < pads.length; i++) {
     var ps = pads[i];
     var menuish = !inRace || (game && game.race && (game.race.paused || game.race.state === "finish"));   // pause menu: pads drive it too
-    if (inRace) { menu.pause = menu.pause || ps.start; menu.back = menu.back || ps.back; }
+    if (inRace) {
+      if ((ps.start || ps.back) && !menu.pause && !menu.back) { menu.pauseBy = padPlayer(i); }
+      menu.pause = menu.pause || ps.start; menu.back = menu.back || ps.back;
+      menu.mapView = menu.mapView || ps.map;
+    }
+    menu.lb = menu.lb || ps.lb; menu.rb = menu.rb || ps.rb;
     if (menuish) {
       menu.confirm = menu.confirm || ps.confirm;
       menu.back = menu.back || ps.back || ps.bBtn;
@@ -18496,18 +18525,22 @@ var BIND_ACTS = [
   { id: "left", n: "STEER LEFT", padNo: "STICK / D-PAD" }, { id: "right", n: "STEER RIGHT", padNo: "STICK / D-PAD" },
   { id: "hop", n: "HOP / DRIFT" }, { id: "item", n: "USE ITEM" },
   { id: "itemBack", n: "ITEM BEHIND" }, { id: "itemFwd", n: "ITEM AHEAD" },
-  { id: "look", n: "LOOK BEHIND" }, { id: "air", n: "AIR UP BALLOON" }, { id: "emote", n: "CHAT (EMOTE)" }, { id: "spray", n: "SPRAY TAG" }
+  { id: "look", n: "LOOK BEHIND" }, { id: "air", n: "AIR UP BALLOON" }, { id: "emote", n: "CHAT (EMOTE)" }, { id: "spray", n: "SPRAY TAG" },
+  { id: "map", n: "MAP VIEW" }
 ];
-var KEY_DEF = {}, PAD_DEF = { gas: [0, 7], brake: [1, 2, 6], hop: [5], item: [4, 3], itemBack: [13], itemFwd: [12],
-                              emote: [10], spray: [11], look: [], air: [14] };
-var PAD_MAP = {};
-(function () { for (var k in KEYS_ALL) { KEY_DEF[k] = KEYS_ALL[k].slice(); } KEY_DEF.emote = ["KeyT"]; KEY_DEF.spray = ["KeyG"]; })();
+var KEY_DEF = {}, PAD_DEF = { gas: [0, 7], brake: [1, 6], hop: [5], item: [4, 3], itemBack: [13], itemFwd: [12],
+                              emote: [10], spray: [11], look: [], air: [14], map: [2] };   // X: swap the map / live view
+var PAD_MAPS = [{}, {}, {}, {}], PAD_MAP = PAD_MAPS[0];   // each player's controller buttons (P1's = PAD_MAP)
+(function () { for (var k in KEYS_ALL) { KEY_DEF[k] = KEYS_ALL[k].slice(); } KEY_DEF.emote = ["KeyT"]; KEY_DEF.spray = ["KeyG"]; KEY_DEF.map = ["KeyN"]; })();
 function bindsLoad() { try { return JSON.parse(localStorage.getItem("pkgp_binds") || "{}") || {}; } catch (e) { return {}; } }
 function bindsSave(b) { try { localStorage.setItem("pkgp_binds", JSON.stringify(b)); } catch (e) { } }
 function applyBinds() {
   var b = bindsLoad(), kb = b.key || {}, pb = b.pad || {}, a;
   for (a in KEY_DEF) { KEYS_ALL[a] = kb[a] ? [kb[a]] : KEY_DEF[a].slice(); }
-  for (a in PAD_DEF) { PAD_MAP[a] = pb[a] !== undefined ? [pb[a]] : PAD_DEF[a].slice(); }
+  for (var pl = 0; pl < 4; pl++) {                 // P1: b.pad; P2-P4: b.padP[n] (their own, from the pause menu)
+    var src = pl === 0 ? pb : (b.padP || {})[pl] || {};
+    for (a in PAD_DEF) { PAD_MAPS[pl][a] = src[a] !== undefined ? [src[a]] : PAD_DEF[a].slice(); }
+  }
   for (a in KEYS_ALL) { KEYS_ALL[a].forEach(function (k) { if (GAME_KEYS.indexOf(k) < 0) { GAME_KEYS.push(k); } }); }
 }
 applyBinds();
@@ -18528,53 +18561,57 @@ var PAD_NAMES = ["A", "B", "X", "Y", "LB", "RB", "LT", "RT", "BACK", "START", "L
 function padLabel(n) { return n === undefined ? "-" : PAD_NAMES[n] || "BTN " + n; }
 function bindText(list, f) { var s = (list || []).map(f).join("/"); return s.length > 13 ? s.slice(0, 12) + "+" : s || "-"; }
 // set one: if another action had that key / button, it takes this one's old one (a swap)
-function bindSet(col, act, val) {
-  var b = bindsLoad(), side = col === 0 ? "key" : "pad", cur = col === 0 ? KEYS_ALL : PAD_MAP;
-  b[side] = b[side] || {};
+function bindSet(col, act, val, pl) {
+  pl = pl || 0;
+  var b = bindsLoad(), cur = col === 0 ? KEYS_ALL : PAD_MAPS[pl], dst;
+  if (col === 0) { dst = b.key = b.key || {}; }
+  else if (pl === 0) { dst = b.pad = b.pad || {}; }
+  else { b.padP = b.padP || {}; dst = b.padP[pl] = b.padP[pl] || {}; }
   var mine = (cur[act] || [])[0];
   for (var other in cur) {
-    if (other !== act && (cur[other] || []).indexOf(val) >= 0) { b[side][other] = mine !== undefined ? mine : null; }
+    if (other !== act && (cur[other] || []).indexOf(val) >= 0) { dst[other] = mine !== undefined ? mine : null; }
   }
-  b[side][act] = val;
-  for (var o2 in b[side]) { if (b[side][o2] === null) { delete b[side][o2]; } }
+  dst[act] = val;
+  for (var o2 in dst) { if (dst[o2] === null) { delete dst[o2]; } }
   bindsSave(b); applyBinds();
 }
 Game.prototype.drawBinds = function () {
   var self = this, rows = BIND_ACTS.length + 2;
-  this.menuBg("CONTROLS", [170, 200, 255]);
-  darkenRect(8, 20, 224, rows * 9 + 22, 0.6);
-  drawText("KEYBOARD", 142, 24, [150, 150, 190], 1, "c");
-  drawText("CONTROLLER", 202, 24, [150, 150, 190], 1, "c");
+  var bp = this.bindPlayer || 0, PM = PAD_MAPS[bp];
+  this.menuBg(bp ? "P" + (bp + 1) + " CONTROLS" : "CONTROLS", bp ? PLAYER_COLS[bp] : [170, 200, 255]);
+  darkenRect(8, 19, 224, rows * 8 + 15, 0.6);
+  drawText("KEYBOARD", 142, 22, [150, 150, 190], 1, "c");
+  drawText("CONTROLLER", 202, 22, [150, 150, 190], 1, "c");
   var bw = this.bindWait;
   for (var r = 0; r < rows; r++) {
     (function (n) {
-      var y = 33 + n * 9, on = n === self.bindRow;
+      var y = 31 + n * 8, on = n === self.bindRow;
       if (n < BIND_ACTS.length) {
         var A = BIND_ACTS[n];
         drawText(A.n, 14, y, on ? [255, 255, 255] : [190, 190, 220], 1);
         [0, 1].forEach(function (col) {
           var x = col ? 174 : 114, sel = on && self.bindCol === col, waiting = bw && bw.act === A.id && bw.col === col;
           var txt = waiting ? (Math.floor(self.t * 3) % 2 ? "PRESS..." : "") :
-                    col === 0 ? bindText(KEYS_ALL[A.id], keyLabel) : A.padNo ? A.padNo : bindText(PAD_MAP[A.id], padLabel);
-          if (sel) { fillRect(x - 1, y - 2, 58, 9, pk(waiting ? [120, 60, 40] : [60, 54, 120])); }
+                    col === 0 ? (bp ? "P1 ONLY" : bindText(KEYS_ALL[A.id], keyLabel)) : A.padNo ? A.padNo : bindText(PM[A.id], padLabel);
+          if (sel) { fillRect(x - 1, y - 1, 58, 8, pk(waiting ? [120, 60, 40] : [60, 54, 120])); }
           drawText(txt, x + 28, y, A.padNo && col ? [120, 120, 150] : sel ? [255, 230, 90] : [220, 220, 240], 1, "c");
-          self.addHot(x - 1, y - 2, 58, 10, function () { self.bindRow = n; self.bindCol = col; self.bindStart(); },
+          self.addHot(x - 1, y - 1, 58, 8, function () { self.bindRow = n; self.bindCol = col; self.bindStart(); },
                       function () { if (!self.bindWait) { self.bindRow = n; self.bindCol = col; } });
         });
       } else {
         var lb = n === BIND_ACTS.length ? "RESET TO DEFAULTS" : "BACK";
-        if (on) { fillRect(60, y - 2, 120, 9, pk([60, 54, 120])); }
+        if (on) { fillRect(60, y - 1, 120, 8, pk([60, 54, 120])); }
         drawText(lb, W / 2, y, on ? [255, 230, 90] : [190, 190, 220], 1, "c");
-        self.addHot(60, y - 2, 120, 10, function () { self.bindRow = n; self.bindDo(); }, function () { self.bindRow = n; });
+        self.addHot(60, y - 1, 120, 8, function () { self.bindRow = n; self.bindDo(); }, function () { self.bindRow = n; });
       }
     })(r);
   }
   drawText(bw ? (bw.col ? "PRESS A CONTROLLER BUTTON (ESC TO CANCEL)" : "PRESS A KEY (ESC TO CANCEL)") :
-           "PICK ONE, THEN PRESS THE NEW KEY / BUTTON", W / 2, 33 + rows * 9 + 3, [255, 230, 140], 1, "c");
+           "PICK ONE, THEN PRESS THE NEW KEY / BUTTON", W / 2, 31 + rows * 8 + 2, [255, 230, 140], 1, "c");
 };
 Game.prototype.bindStart = function () {
   var A = BIND_ACTS[this.bindRow];
-  if (!A || (this.bindCol === 1 && A.padNo)) { return; }
+  if (!A || (this.bindCol === 1 && A.padNo) || (this.bindCol === 0 && this.bindPlayer)) { return; }   // (P2-P4: the keyboard stays P1's)
   var snap = [];
   (navigator.getGamepads ? navigator.getGamepads() : []).forEach(function (p, i) {
     if (p) { snap[i] = p.buttons.map(function (b) { return b.pressed; }); }
@@ -18583,8 +18620,14 @@ Game.prototype.bindStart = function () {
 };
 Game.prototype.bindDo = function () {
   if (this.bindRow < BIND_ACTS.length) { this.bindStart(); return; }
-  if (this.bindRow === BIND_ACTS.length) { bindsSave({}); applyBinds(); Sfx.play("select"); return; }
-  this.bindWait = null; this.go("settings"); this.setSel = this.setItems(false).findIndex(function (it) { return it.act === "binds"; });
+  if (this.bindRow === BIND_ACTS.length) {                      // reset: only this player's (P1: keyboard + controller)
+    var b0 = bindsLoad(), bp = this.bindPlayer || 0;
+    if (bp) { if (b0.padP) { delete b0.padP[bp]; } } else { delete b0.key; delete b0.pad; }
+    bindsSave(b0); applyBinds(); Sfx.play("select"); return;
+  }
+  this.bindWait = null;
+  if (this.bindFrom === "race") { this.bindFrom = null; this.state = "race"; return; }   // back to the pause menu's settings
+  this.go("settings"); this.setSel = this.setItems(false).findIndex(function (it) { return it.act === "binds"; });
 };
 Game.prototype.bindKeys = function (m, dt) {
   var bw = this.bindWait, rows = BIND_ACTS.length + 2;
@@ -18596,7 +18639,7 @@ Game.prototype.bindKeys = function (m, dt) {
         var p = pads[i]; if (!p) { continue; }
         for (var j = 0; j < p.buttons.length; j++) {
           var was = bw.snap[i] && bw.snap[i][j];
-          if (p.buttons[j].pressed && !was) { bindSet(1, bw.act, j); this.bindWait = null; Sfx.play("select"); padPrev[i] = {}; return; }
+          if (p.buttons[j].pressed && !was) { bindSet(1, bw.act, j, this.bindPlayer || 0); this.bindWait = null; Sfx.play("select"); padPrev[i] = {}; return; }
           if (!p.buttons[j].pressed && bw.snap[i]) { bw.snap[i][j] = false; }
         }
       }
