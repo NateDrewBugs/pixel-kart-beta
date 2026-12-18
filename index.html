@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<title>Pixel Kart GP BETA v482</title>
+<title>Pixel Kart GP BETA v483</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
   touch-action: none; -webkit-user-select: none; user-select: none;
@@ -185,7 +185,7 @@ body.editing #sys { display: none; }
 var ORBIT_R = 6.5;                                      // how far the triple orbs circle out from their kart
 var GHOST_SNATCH = 1.6, GHOST_CARRY = 1.1;   // ghost item: the snatch (victim) and carrying it home (thief)
 var INK_WARN = 0.9, INK_T = 8, INK_SLIDE = 1.2;       // squid ink: the warning swoop, then how long it covers
-var BUILD = 482;                                       // version number: online players must match
+var BUILD = 483;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -13247,7 +13247,8 @@ Game.prototype.bgStep = function (dt) {
   // (any screen showing the fly-through keeps it going - otherwise a screen change mid-fade left it black)
   var shown = BG_MENUS[this.state] || (this.bgSeen !== undefined && this.t - this.bgSeen < 0.5);
   if (!shown || this.boot || !this.track) { return; }
-  if (this.state === "race" || this.state === "loading" || (this.race && this.race.track === this.track && !BG_MENUS[this.state])) { return; }   // never swap the track out from under a race (but back in the menus, an old race's track is fair game)
+  if (this.state === "race" || this.state === "loading" || this.bindFrom === "race" ||   // (controls opened from the pause menu: the race is still on)
+      (this.race && this.race.track === this.track && !BG_MENUS[this.state])) { return; }   // never swap the track out from under a race (but back in the menus, an old race's track is fair game)
   var tr = this.track, want = this.bgWant();
   if (this.bgBuild && !tr.ready) {              // dark: building the next one
     if (want && want.indexOf(tr.themeIdx) < 0) { this.track = new Track(want[0]); this.r = null; return; }
@@ -18578,7 +18579,7 @@ function bindSet(col, act, val, pl) {
 Game.prototype.drawBinds = function () {
   var self = this, rows = BIND_ACTS.length + 2;
   var bp = this.bindPlayer || 0, PM = PAD_MAPS[bp];
-  this.menuBg(bp ? "P" + (bp + 1) + " CONTROLS" : "CONTROLS", bp ? PLAYER_COLS[bp] : [170, 200, 255]);
+  this.menuBg(bp ? "P" + (bp + 1) + " CONTROLS" : "CONTROLS", bp ? PLAYER_COLS[bp] : [170, 200, 255], undefined, this.bindFrom === "race");   // (from a race: the garage behind, not the fly-through)
   darkenRect(8, 19, 224, rows * 8 + 15, 0.6);
   drawText("KEYBOARD", 142, 22, [150, 150, 190], 1, "c");
   drawText("CONTROLLER", 202, 22, [150, 150, 190], 1, "c");
