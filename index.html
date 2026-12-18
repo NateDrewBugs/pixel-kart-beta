@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<title>Pixel Kart GP BETA v483</title>
+<title>Pixel Kart GP BETA v484</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
   touch-action: none; -webkit-user-select: none; user-select: none;
@@ -185,7 +185,7 @@ body.editing #sys { display: none; }
 var ORBIT_R = 6.5;                                      // how far the triple orbs circle out from their kart
 var GHOST_SNATCH = 1.6, GHOST_CARRY = 1.1;   // ghost item: the snatch (victim) and carrying it home (thief)
 var INK_WARN = 0.9, INK_T = 8, INK_SLIDE = 1.2;       // squid ink: the warning swoop, then how long it covers
-var BUILD = 483;                                       // version number: online players must match
+var BUILD = 484;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -12931,10 +12931,13 @@ Game.prototype.update = function (dt, inp) {
           for (var sc2 = 0; sc2 < SURGE_COLS.length; sc2++) { cols.push([SURGE_COLS[sc2], pm]); }
         }
       }
-      for (i = 0; i < cols.length; i++) {
-        if (all && !kartFramesStep(cols[i][0], 8, cols[i][1])) { all = false; }
-        made += kartFramesDone(cols[i][0], cols[i][1]);
+      // by time, not a fixed count (the HD drivers made 8 frames cost up to 125 ms): small slices while the
+      // boot card animates, bigger ones on the loading screen
+      var kBudget = this.boot ? 11 : 45, kT0 = performance.now();
+      for (i = 0; i < cols.length && all; i++) {
+        while (!kartFramesStep(cols[i][0], 1, cols[i][1])) { if (performance.now() - kT0 > kBudget) { all = false; break; } }
       }
+      for (i = 0; i < cols.length; i++) { made += kartFramesDone(cols[i][0], cols[i][1]); }
       this.loadPct = 0.9 + 0.1 * made / (cols.length * KART_FRAMES);
       if (all) { this.afterLoad(this.next); }
     }
@@ -13382,7 +13385,9 @@ Game.prototype.drawModeMenu = function (title, L) {
   this.backButton(function () { self.goBack(); });
   this.drawList(L.map(function (m) { return m.name; }), L.map(function (m) { return m.col; }), 38, 17, 2);
   outlText((L[this.cursor] || L[0]).info, W / 2, 44 + L.length * 17, [255, 255, 255], 1, "c");
-  if (this.buyMsgT > 0) { outlText("CONNECT A CONTROLLER FOR 2 PLAYERS", W / 2, 136, [255, 120, 120], 1, "c"); }
+  if (this.buyMsgT > 0) {                       // (browsers hide a controller until one of its buttons is pressed)
+    outlText(IS_TOUCH ? "PRESS A BUTTON ON YOUR CONTROLLER FIRST" : "CONNECT A CONTROLLER FOR 2 PLAYERS", W / 2, 136, [255, 120, 120], 1, "c");
+  }
 };
 Game.prototype.drawSingle = function () { this.drawModeMenu("SINGLE PLAYER", MODES); };
 Game.prototype.drawMulti = function () { this.drawModeMenu("MULTIPLAYER", MULTI_MENU); };
@@ -13403,7 +13408,7 @@ Game.prototype.drawPlayers = function () {
   var mx = this.maxPlayers(), cols = [];
   for (var n = 0; n < 4; n++) { cols.push(n < mx ? [255, 230, 90] : [120, 110, 150]); }
   this.drawList(["1 PLAYER", "2 PLAYERS", "3 PLAYERS", "4 PLAYERS"], cols, 40, 18, 2);
-  outlText(this.buyMsgT > 0 ? "CONNECT MORE CONTROLLERS FOR THAT" :
+  outlText(this.buyMsgT > 0 ? (IS_TOUCH ? "PRESS A BUTTON ON EACH CONTROLLER FIRST" : "CONNECT MORE CONTROLLERS FOR THAT") :
            IS_TOUCH ? "MORE PLAYERS: 1 CONTROLLER EACH (YOU USE THE SCREEN)" :
            "KEYBOARD: 2 PLAYERS (WASD + ARROWS), +1 PER CONTROLLER",
            W / 2, 120, this.buyMsgT > 0 ? [255, 120, 120] : [255, 255, 255], 1, "c");
