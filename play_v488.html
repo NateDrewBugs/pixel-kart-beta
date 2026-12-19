@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<title>Pixel Kart GP BETA v487</title>
+<title>Pixel Kart GP BETA v488</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
   touch-action: none; -webkit-user-select: none; user-select: none;
@@ -184,7 +184,7 @@ body.editing #sys { display: none; }
 var ORBIT_R = 6.5;                                      // how far the triple orbs circle out from their kart
 var GHOST_SNATCH = 1.6, GHOST_CARRY = 1.1;   // ghost item: the snatch (victim) and carrying it home (thief)
 var INK_WARN = 0.9, INK_T = 8, INK_SLIDE = 1.2;       // squid ink: the warning swoop, then how long it covers
-var BUILD = 487;                                       // version number: online players must match
+var BUILD = 488;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -2216,6 +2216,17 @@ function kartPalette(color) {
 // TEST (Blaze only): a flat sprite driver in the 3D kart. NateDrew's 5-frame head turn (r3_blzviews.js, 22x28), the other 3 angles mirrored.
 // The kart is drawn at 3x (sprite pixels 2x2), then the sprite at his eye height, then the kart parts nearer the camera than him.
 var SPRITE_DRIVER_TEST = true;
+var DRV_VIEW_SPR = {};
+function drvViewSprite(view) {                       // a view of NateDrew's head turn as {w, h, px, a}
+  if (DRV_VIEW_SPR[view]) { return DRV_VIEW_SPR[view]; }
+  var G = BLAZE_VIEWS[view], W2 = BLAZE_VIEWS_W, H2 = BLAZE_VIEWS_H, K = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+  var px = new Uint32Array(W2 * H2), a = new Uint8Array(W2 * H2);
+  for (var y = 0; y < H2; y++) { for (var x = 0; x < W2; x++) {
+    var c1 = G[y].charAt(2 * x); if (c1 === ".") { continue; }
+    px[y * W2 + x] = pk(BLAZE_VIEWS_PAL[K.indexOf(c1) * K.length + K.indexOf(G[y].charAt(2 * x + 1))]); a[y * W2 + x] = 1;
+  } }
+  return (DRV_VIEW_SPR[view] = { w: W2, h: H2, px: px, a: a });
+}
 function renderSprDriverFrame(pal, f, lean, nf) {
   var M0 = MODELS.blazeHD, R = 3, cp = Math.cos(0.38), sp = Math.sin(0.38), i;
   if (!M0._kart) {
@@ -2236,6 +2247,7 @@ function renderSprDriverFrame(pal, f, lean, nf) {
   var K = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ", KL = K.length;   // (two characters a pixel)
   var ex = -1.2 * st, ey = -9.6 * cp - pd * sp;                // his eyes: NateDrew's frames have them on rows 13-14, centred on the canvas
   var X = Math.round((A.w >> 1) + ex * R + lean * 3), Y = Math.round(22 * R + ey * R), x0 = X - SW2, y0 = Y - 28;
+  var basePx = A.px.slice(), baseA = A.a.slice();             // (the kart without him: blit draws him on top on its own grid)
   for (var r = 0; r < SH2; r++) { var row = G[r]; for (var c = 0; c < SW2; c++) {
     var cc = mir ? SW2 - 1 - c : c, c1 = row.charAt(2 * cc); if (c1 === ".") { continue; }
     var col = pk(P[K.indexOf(c1) * KL + K.indexOf(row.charAt(2 * cc + 1))]);
@@ -2243,6 +2255,10 @@ function renderSprDriverFrame(pal, f, lean, nf) {
       if (xx >= 0 && yy >= 0 && xx < A.w && yy < A.h) { A.px[yy * A.w + xx] = col; A.a[yy * A.w + xx] = 1; } } }
   } }
   if (B) { for (i = 0; i < B.px.length; i++) { if (B.a[i]) { A.px[i] = B.px[i]; A.a[i] = 1; } } }
+  // drawn at a size that isn't a whole number of screen pixels, the baked-in face sampled differently at each
+  // angle (eyes and mouth grew and shrank as the kart turned); blit uses these to draw him on his own pixel grid
+  A.drv = { view: view, mir: mir, x0: x0, y0: y0,
+            base: { w: A.w, h: A.h, px: basePx, a: baseA, s: A.s }, front: B ? { w: B.w, h: B.h, px: B.px, a: B.a, s: B.s } : null };
   return A;
 }
 // how far a voxel moves sideways when the driver leans (lean -1..1):
@@ -2761,7 +2777,7 @@ function vflipSprite(spr) {
   return f;
 }
 </script>
-<script src="sfx.js?v=487"></script>
+<script src="sfx.js?v=488"></script>
 <script>
 // =============================================================== kart loading
 // The HD kart pictures (192 per racer) take about a second each to draw. KartLoad:
@@ -2812,7 +2828,9 @@ var KartLoad = (function () {
     "var __el=function(){return{getContext:function(){return{createImageData:function(w,h){return{data:new Uint8ClampedArray(w*h*4),width:w,height:h}},putImageData:function(){},drawImage:function(){},fillRect:function(){}}},style:{},width:0,height:0,addEventListener:function(){},appendChild:function(){},classList:{add:function(){},remove:function(){},toggle:function(){}}}};" +
     "var document={getElementById:__el,createElement:__el,querySelector:__el,querySelectorAll:function(){return[]},addEventListener:function(){},body:__el(),documentElement:__el()};\n";
   var WMAIN = "\nonmessage=function(e){var d=e.data;try{kartFramesStep(d.color,1e9,d.model);var fr=kartCache[kartKey(d.color,d.model)],out=[],tr=[];" +
-    "for(var i=0;i<fr.length;i++){var f=fr[i];out.push({w:f.w,h:f.h,s:f.s,px:f.px,a:f.a});tr.push(f.px.buffer,f.a.buffer);}" +
+    "for(var i=0;i<fr.length;i++){var f=fr[i],o={w:f.w,h:f.h,s:f.s,px:f.px,a:f.a};tr.push(f.px.buffer,f.a.buffer);" +
+    "if(f.drv){var v=f.drv;o.drv={view:v.view,mir:v.mir,x0:v.x0,y0:v.y0,bpx:v.base.px,ba:v.base.a,fpx:v.front?v.front.px:null,fa:v.front?v.front.a:null};tr.push(v.base.px.buffer,v.base.a.buffer);if(v.front){tr.push(v.front.px.buffer,v.front.a.buffer);}}" +
+    "out.push(o);}" +
     "delete kartCache[kartKey(d.color,d.model)];postMessage({key:d.key,n:fr.n,frames:out},tr);}catch(err){postMessage({key:d.key,err:String(err)});}};";
   function startPool() {
     if (pool.length || !workerOK) { return; }
@@ -2842,14 +2860,19 @@ var KartLoad = (function () {
     for (var i = 0; i < pool.length; i++) { if (pool[i].job === d.key) { pool[i].job = null; } }
     var J = jobs[d.key];
     if (d.err || !J) { if (J) { J.state = "main"; } pump(); return; }
-    var rec = { n: d.n, frames: d.frames.map(function (f) { return { w: f.w, h: f.h, s: f.s, px: new Uint32Array(f.px), a: new Uint8Array(f.a) }; }) };
+    var rec = { n: d.n, frames: d.frames };          // (typed arrays, as sent)
     install(J, rec); dbPut(d.key, rec); pump();
   }
   function install(J, rec) {
     if (kartCache[J.key]) { J.state = "done"; return; }
     var pal = kartPalette(J.color), hd = HD_KARTS[J.color.join(",")];
     if (hd) { pal.HD = hd; }
-    var arr = rec.frames.map(function (f) { return { w: f.w, h: f.h, px: f.px, a: f.a, s: f.s, tread: null, pal: pal }; });
+    var arr = rec.frames.map(function (f) {
+      var o = { w: f.w, h: f.h, px: f.px, a: f.a, s: f.s, tread: null, pal: pal }, v = f.drv;
+      if (v) { o.drv = { view: v.view, mir: v.mir, x0: v.x0, y0: v.y0, base: { w: f.w, h: f.h, px: v.bpx, a: v.ba, s: f.s },
+                         front: v.fpx ? { w: f.w, h: f.h, px: v.fpx, a: v.fa, s: f.s } : null }; }
+      return o;
+    });
     arr.n = rec.n; kartCache[J.key] = arr; delete kartBuild[J.key]; J.state = "done";
   }
   // want(color, model): "done", "main" (draw it on the main thread), or still waiting
@@ -3209,6 +3232,9 @@ var ZOCC = null, BLIT_Z = 0;
 var BLIT_HALF = false;                                  // draw see-through: half the sprite, half what's behind (the time trial ghost)
 function half50(a, b) { return ((((a & 0xfefefe) >>> 1) + ((b & 0xfefefe) >>> 1)) | 0xff000000) >>> 0; }
 function blit(spr, cx, bottom, scale, flip, lift, scaleY) {
+  if (spr.drv && !BLIT_SHEAR && (!scaleY || Math.abs(scaleY - scale) < 1e-6) && scale / (spr.s || 1) * 2 >= 0.8) {
+    blitDriverKart(spr, cx, bottom, scale, flip, lift); return;       // a flat sprite driver: kart, him on his own grid, kart front
+  }
   if (spr.s > 1) { scale /= spr.s; if (scaleY) { scaleY /= spr.s; } }   // upscaled sprites
   if (!BLIT_SHEAR && spr.w >= 6 && spr.h >= 6 && spr.w * scale < spr.w * 0.5 && (scaleY || scale) < 0.5) {
     var hs = spr.half || (spr.half = halfSprite(spr));     // drawn small: use the half-size copy
@@ -3245,6 +3271,33 @@ function blit(spr, cx, bottom, scale, flip, lift, scaleY) {
       if (spr.a[i] && !(BLIT_Z && ZOCC[o + x] < BLIT_Z) && !(BLIT_FADE && BAYER4[((y0 + y) & 3) * 4 + ((x0 + x) & 3)] / 16 < BLIT_FADE)) { fb[o + x] = BLIT_HALF ? half50(fb[o + x], spr.px[i]) : spr.px[i]; }
     }
   }
+}
+
+// Kart + flat sprite driver (renderSprDriverFrame): the kart, then the driver with each of his pixels placed
+// from a whole-pixel anchor by his own grid (so an eye is always the same width at every angle), then the kart
+// parts in front of him. Same placement maths as blit.
+function blitDriverKart(spr, cx, bottom, scale, flip, lift) {
+  var dv = spr.drv, sc = scale / (spr.s || 1), k = sc * 2, V = drvViewSprite(dv.view);
+  blit(dv.base, cx, bottom, scale, flip, lift);
+  var tw = Math.max(1, Math.round(spr.w * sc)), th = Math.max(1, Math.round(spr.h * sc));
+  var X0 = Math.round(cx + OX) - (tw >> 1), Y0 = Math.round(bottom - (lift || 0) + OY) - th;
+  var fx = flip ? spr.w - dv.x0 - V.w * 2 : dv.x0, mir = !!dv.mir !== !!flip;
+  var ax = X0 + Math.round(fx * sc), ay = Y0 + Math.round(dv.y0 * sc);
+  for (var r = 0; r < V.h; r++) {
+    var ya = ay + Math.round(r * k), yb = ay + Math.round((r + 1) * k);
+    for (var c = 0; c < V.w; c++) {
+      var si = r * V.w + (mir ? V.w - 1 - c : c); if (!V.a[si]) { continue; }
+      var xa = ax + Math.round(c * k), xb = ax + Math.round((c + 1) * k), col = V.px[si];
+      for (var yy = Math.max(ya, CLIP.y0); yy < Math.min(yb, CLIP.y1); yy++) {
+        for (var xx = Math.max(xa, CLIP.x0); xx < Math.min(xb, CLIP.x1); xx++) {
+          var o = yy * FBW + xx;
+          if (BLIT_Z && ZOCC[o] < BLIT_Z) { continue; }
+          fb[o] = BLIT_HALF ? half50(fb[o], col) : col;
+        }
+      }
+    }
+  }
+  if (dv.front) { blit(dv.front, cx, bottom, scale, flip, lift); }
 }
 
 // ---- Wild Cup scenery
