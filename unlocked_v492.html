@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<title>Pixel Kart GP BETA v491</title>
+<title>Pixel Kart GP BETA v492 (unlocked)</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
   touch-action: none; -webkit-user-select: none; user-select: none;
@@ -184,7 +184,7 @@ body.editing #sys { display: none; }
 var ORBIT_R = 6.5;                                      // how far the triple orbs circle out from their kart
 var GHOST_SNATCH = 1.6, GHOST_CARRY = 1.1;   // ghost item: the snatch (victim) and carrying it home (thief)
 var INK_WARN = 0.9, INK_T = 8, INK_SLIDE = 1.2;       // squid ink: the warning swoop, then how long it covers
-var BUILD = 491;                                       // version number: online players must match
+var BUILD = 492;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -487,7 +487,7 @@ var KARTS = [{ id: "light", name: "SPRINTER" }, { id: "medium", name: "ROADSTER"
              { id: "banana", name: "BANANA", cost: 150 }, { id: "teacup", name: "TEA CUP", cost: 200 },
              { id: "f1", name: "CLASSIC F1", cost: 300 }];
 // testing: unlock everything without paying (set false once the bike is final)
-var TEST_UNLOCKS = false;     // true = every kart, banner, emblem, emote, graffiti and theme open for testing
+var TEST_UNLOCKS = true;      // true = every kart, banner, emblem, emote, graffiti and theme open for testing
 var RACERS = [["BLAZE", [224, 48, 40], "medium"], ["TIDE", [40, 112, 232], "medium"],
               ["MOSS", [48, 176, 64], "medium"], ["SUNNY", [240, 200, 32], "medium"],
               ["PIP", [250, 120, 200], "light"], ["ZIP", [40, 205, 195], "light"],
@@ -1058,7 +1058,7 @@ groundA: [96, 170, 76], groundB: [88, 160, 70], road: [70, 72, 80], edge: [250, 
 CUPS.forEach(function (c) { if (c.name === "TOUR CUP") { c.tracks[3] = GIRDER_IDX; } });
 // the last four cups are locked until you win the cup before each one
 // (TEST_CUPS: everything open while we're testing)
-var TEST_CUPS = false;
+var TEST_CUPS = true;
 for (var lc = 4; lc < CUPS.length; lc++) { CUPS[lc].lockBy = lc - 1; }
 
 // one more arena (added last so every other track keeps its number):
@@ -2812,7 +2812,7 @@ function vflipSprite(spr) {
   return f;
 }
 </script>
-<script src="sfx.js?v=491"></script>
+<script src="sfx.js?v=492"></script>
 <script>
 // =============================================================== kart loading
 // The HD kart pictures (192 per racer) take about a second each to draw. KartLoad:
@@ -8275,7 +8275,7 @@ Race.prototype.useItem = function (k, dir, it) {
       zo.zapAt = this.t; zo.zapSeed = (Math.random() * 1e6) | 0;   // the bolt that strikes them
       nShrunk = (nShrunk || 0) + 1;
     }
-    if (!this.quiet && nShrunk) { Sfx.play("shrink", { delay: 0.3 }); }   // NateDrew's shrinking sound, just after the strike
+    if (!this.quiet && nShrunk) { Sfx.play("shrink"); }   // NateDrew's shrinking sound, together with the strike
   } else if (it === "INK") {                    // squid ink over everyone ahead of you
     if (!this.quiet) { Sfx.play("splat"); }
     var myR = this.ranked.indexOf(k);
