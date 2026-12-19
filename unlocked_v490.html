@@ -13,7 +13,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="icon-192.png">
-<title>Pixel Kart GP BETA v489 (unlocked)</title>
+<title>Pixel Kart GP BETA v490 (unlocked)</title>
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden;
   touch-action: none; -webkit-user-select: none; user-select: none;
@@ -184,7 +184,7 @@ body.editing #sys { display: none; }
 var ORBIT_R = 6.5;                                      // how far the triple orbs circle out from their kart
 var GHOST_SNATCH = 1.6, GHOST_CARRY = 1.1;   // ghost item: the snatch (victim) and carrying it home (thief)
 var INK_WARN = 0.9, INK_T = 8, INK_SLIDE = 1.2;       // squid ink: the warning swoop, then how long it covers
-var BUILD = 489;                                       // version number: online players must match
+var BUILD = 490;                                       // version number: online players must match
 /*
   PIXEL KART GP v6 - a GBA-style Mode 7 kart racer.
   2 cups / 8 tracks, items, ramps, boost pads, split-screen 2 players.
@@ -2780,7 +2780,7 @@ function vflipSprite(spr) {
   return f;
 }
 </script>
-<script src="sfx.js?v=489"></script>
+<script src="sfx.js?v=490"></script>
 <script>
 // =============================================================== kart loading
 // The HD kart pictures (192 per racer) take about a second each to draw. KartLoad:
@@ -13671,10 +13671,10 @@ Game.prototype.drawKartsQuad = function () {
       drawText("P" + (pi + 1) + " " + racer[0], cx, y0 + 3, PLAYER_COLS[pi], 1, "c");
       var rv = self.reveal && self.reveal.pi === pi ? self.reveal : null;
       var own = kartOwned(kid), mystery = kd.cost && (!own || (rv && rv.t < 0.55));
-      var tfs = kartFrames(racer[1], cls.model), tf = tfs[kartFrameIndex(Math.PI + Math.sin(self.t + pi) * 1.2, tfs.n)];
+      var tt1 = self.turnTable(pi), tfs = kartFrames(racer[1], cls.model), tf = tfs[kartFrameIndex(tt1.ang, tfs.n)];
       if (mystery) { tf = silhouette(tf); }
       var ks = 1.5 * cls.size;
-      blit(tf, cx, y0 + 34 + (KSPR_H - KGY) * ks, ks, false, 0);
+      blit(tf, cx, y0 + 34 + (KSPR_H - KGY) * ks - tt1.hop, ks, false, 0);
       if (rv) { self.drawReveal(cx, y0 + 34, ks); }
       if (mystery) { drawText("???", cx - 12, y0 + 46, [255, 220, 90], 1, "c"); drawAmt(cx - 4, y0 + 46, kd.cost, 0, "l", [255, 220, 90]); }
       else { drawText(kd.name, cx, y0 + 46, [255, 255, 255], 1, "c"); }
@@ -13706,6 +13706,13 @@ Game.prototype.drawQuadMap = function (rc, vp) {
   }
   drawText("MAP", vp.x0 + 4, vp.y0 + 3, [150, 150, 190], 1);
 };
+// Kart select turntable: the kart turns in whole 45-degree steps (one per head-turn drawing, so the driver and
+// the kart change together instead of the driver popping mid-turn), with a little hop as it lands on each.
+Game.prototype.turnTable = function (pi) {
+  var per = 0.8, tt = this.t / per + (pi || 0) * 0.37, st = Math.floor(tt), ph = tt - st;
+  var hop = ph < 0.2 ? Math.round(Math.sin(ph / 0.2 * Math.PI) * 3) : 0;
+  return { ang: Math.PI + st * Math.PI / 4, hop: hop };
+};
 Game.prototype.drawKarts = function () {
   var self = this, two = this.players === 2, i;
   if (this.players > 2) { this.drawKartsQuad(); return; }
@@ -13720,11 +13727,11 @@ Game.prototype.drawKarts = function () {
       var own = kartOwned(kid), mystery = kd.cost && (!own || (rv && rv.t < 0.55));
       var showM = cls.lightsModel && Math.floor(self.t / 1.4) % 2 ? cls.lightsModel :   // lights pop up and down
                   cls.gallop && Math.floor(self.t * 5) % 2 ? cls.gallop : cls.model;      // the horse trots on the spot
-      var tfs = kartFrames(racer[1], showM), tf = tfs[kartFrameIndex(Math.PI + Math.sin(self.t + pi) * 1.2, tfs.n)];
+      var tt0 = self.turnTable(pi), tfs = kartFrames(racer[1], showM), tf = tfs[kartFrameIndex(tt0.ang, tfs.n)];
       if (mystery) { tf = silhouette(tf); }               // a locked kart is a mystery shape
       var ks = 2.3 * cls.size;
       var shake = rv && rv.t < 0.55 ? Math.round(Math.sin(rv.t * 70) * 2 * rv.t / 0.55) : 0;
-      blit(tf, cx + shake, 72 + (KSPR_H - KGY) * ks, ks, false, 0);
+      blit(tf, cx + shake, 72 + (KSPR_H - KGY) * ks - tt0.hop, ks, false, 0);
       if (rv) { self.drawReveal(cx, 72, ks); }
       if (rv && rv.t < 1.3) {
         // name + stats stay hidden until the smoke has cleared
